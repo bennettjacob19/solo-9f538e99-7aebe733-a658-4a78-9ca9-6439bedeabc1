@@ -14,10 +14,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY wsgi.py .
 
-RUN mkdir -p /data
+# /data 放 SQLite 与下载临时分片（默认 GRAY_SPOOL_DIR=/data/spool）
+RUN mkdir -p /data/spool
 VOLUME ["/data"]
 
 EXPOSE 8000
 
 # 单服务：Web、网关与两个本地应答服务都在同一容器/进程内
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "8", "wsgi:app"]
+# gthread：1 worker 多线程，保证多笔下载并发（一笔停读不阻塞另一笔），
+# 同时让进程内的应答线程与 SQLite/下载状态保持单进程一致
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--worker-class", "gthread", "--workers", "1", "--threads", "8", "--timeout", "120", "wsgi:app"]

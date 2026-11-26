@@ -7,6 +7,7 @@ services:
       - "8000:8000"
     environment:
       GRAY_DB_PATH: /data/gray.db
+      GRAY_SPOOL_DIR: /data/spool
       GRAY_STABLE_PORT: "18081"
       GRAY_CANDIDATE_PORT: "18082"
       GRAY_SECRET_KEY: change-me-in-production

@@ -55,6 +55,96 @@
   </section>
 
   <section class="card">
+    <h2>诊断包下载演练（8 MiB，源站支持 HTTP Range）</h2>
+    <p class="hint">
+      网关按当前档选择首个源站并边收边发：{% if state['active'] %}当前已升档，首选<strong>候选版</strong>，
+      断流后向稳定版校验续发{% else %}当前未升档/已回退，只走<strong>稳定版</strong>{% endif %}。
+      候选版按设置的断流位置提前断连；稳定版可换一份<strong>等长</strong>样例（长度不变、强 ETag 改变），
+      用来验证“强 ETag 与总长一致才在同一下载响应里从缺失处续发，校验失败即中止”。
+    </p>
+    <div class="grid dl-grid">
+      <div><span class="k">样例总长</span>{{ dl_config.sample_size }} 字节（8 MiB）</div>
+      <div><span class="k">候选版断流</span>
+        {% if dl_config.cut_enabled %}
+          <span class="no">已启用：{{ dl_config.candidate_cut }} 字节处断流</span>
+        {% else %}
+          <span class="ok">未启用（完整发送）</span>
+        {% endif %}
+      </div>
+      <div><span class="k">稳定版样例</span>第 {{ dl_config.stable_variant }} 份（已换 {{ dl_config.stable_swap_count }} 次，等长）</div>
+    </div>
+    <div class="dl-actions">
+      <form method="get" action="{{ url_for('diagnostic_download') }}" class="inline">
+        <button type="submit" class="primary">下载诊断包（同响应断流接续）</button>
+      </form>
+      <form method="post" action="{{ url_for('diagnostic_cut') }}" class="inline dl-form">
+        <label>候选版断流位置（字节，0 ~ {{ dl_config.sample_size }}，留空=不断流）
+          <input type="number" name="cut_offset" min="0" max="{{ dl_config.sample_size }}" step="1"
+                 placeholder="例如 1048576">
+        </label>
+        <button type="submit">设置断流位置</button>
+      </form>
+      <form method="post" action="{{ url_for('diagnostic_swap_stable') }}" class="inline">
+        <button type="submit">给稳定版换等长样例</button>
+      </form>
+      <form method="post" action="{{ url_for('diagnostic_reset_stats') }}" class="inline">
+        <button type="submit" class="del">清零计数</button>
+      </form>
+    </div>
+
+    <h3>两侧实际取正文的请求数</h3>
+    <table class="logs">
+      <thead><tr><th>源站</th><th>取正文请求总数</th><th>其中完整 200</th><th>其中 Range 206</th><th>已发字节</th><th>当前在用 / 峰值连接</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>stable（稳定版）</td>
+          <td>{{ dl_stats.stable.body_requests }}</td>
+          <td>{{ dl_stats.stable.full_requests }}</td>
+          <td>{{ dl_stats.stable.range_requests }}</td>
+          <td>{{ dl_stats.stable.bytes_sent }}</td>
+          <td>{{ dl_slots.stable.active }} / {{ dl_slots.stable.peak }}</td>
+        </tr>
+        <tr>
+          <td>candidate（候选版）</td>
+          <td>{{ dl_stats.candidate.body_requests }}</td>
+          <td>{{ dl_stats.candidate.full_requests }}</td>
+          <td>{{ dl_stats.candidate.range_requests }}</td>
+          <td>{{ dl_stats.candidate.bytes_sent }}</td>
+          <td>{{ dl_slots.candidate.active }} / {{ dl_slots.candidate.peak }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="hint">临时盘预算 16 MiB：已用峰值 {{ disk_budget.peak }} 字节，当前在用 {{ disk_budget.used }} 字节；
+      每笔下载内存正文上限 64 KiB，超出溢写临时盘，下载结束/断开即清理。</p>
+
+    <h3>最近下载（接续偏移与每笔取正文请求数）</h3>
+    <table class="logs">
+      <thead><tr><th>时间（UTC）</th><th>首源站</th><th>状态</th><th>接续偏移</th><th>各源站取正文次数</th><th>已交付/总长</th><th>临时盘</th><th>说明</th></tr></thead>
+      <tbody>
+      {% for s in dl_sessions %}
+        <tr>
+          <td>{{ s.started_at }}</td>
+          <td>{{ s.primary }}</td>
+          <td>
+            {% if s.state == 'complete' %}<span class="ok">完整完成</span>
+            {% elif s.state == 'aborted' %}<span class="no">校验失败/中止（浏览器识别为不完整）</span>
+            {% elif s.state == 'client_gone' %}<span class="no">浏览器断开，已清理</span>
+            {% else %}{{ s.state }}{% endif %}
+          </td>
+          <td>{{ s.resume_offset if s.resume_offset is not none else '—' }}</td>
+          <td>stable {{ s.fetches.stable }} / candidate {{ s.fetches.candidate }}</td>
+          <td>{{ s.bytes_delivered }} / {{ s.total if s.total is not none else '—' }}</td>
+          <td>{% if s.temp_path %}{{ s.disk_used }} 字节（溢写中/遗留检查）{% else %}0（已清理或纯内存）{% endif %}</td>
+          <td>{{ s.error or '—' }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="8" class="hint">暂无下载记录</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
     <h2>升档</h2>
     <p class="hint">起止分钟必须在同一年内、含两端；按整段请求数与失败数合计核算。
       漏报、总请求数为零或错误率超限都维持原档并提示原因。</p>
